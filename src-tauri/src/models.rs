@@ -96,6 +96,34 @@ impl ChordQuality {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum ChordEngineMode {
+    FastDsp,
+    AiBtc,
+}
+
+impl Default for ChordEngineMode {
+    fn default() -> Self {
+        Self::FastDsp
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiModelStatus {
+    pub installed: bool,
+    pub model_name: String,
+    pub size_bytes: u64,
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiModelDownloadProgress {
+    pub downloaded: u64,
+    pub total: u64,
+    pub percent: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ChordFilterMode {
     TriadsOnly,
     Standard7ths,
@@ -165,6 +193,8 @@ pub struct TrackAnalysis {
     pub downbeat_phase: u8,
     pub beat_offset_ms: f32,
     pub key: SongKey,
+    #[serde(default)]
+    pub chord_engine: ChordEngineMode,
     pub beats: Vec<BeatMarker>,
     pub chords: Vec<ChordEvent>,
     pub waveform: WaveformOverview,

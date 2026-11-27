@@ -4,17 +4,21 @@ use std::sync::Arc;
 use chrono::Utc;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
 
-use crate::analysis::{analyze_track, recompute_beat_grid_and_chords};
+use crate::analysis::ai_chords;
+use crate::analysis::{
+    analyze_track_with_engine, recompute_beat_grid_and_chords, redetect_chords_with_engine,
+};
 use crate::audio::decoder::{decode_audio_file, synthesize_demo_song, StereoAudioBuffer};
 use crate::audio::engine::{ActivePlaybackTrack, EngineCommand, RealtimeAudioEngine};
 use crate::dsp::export::export_processed_wav;
 use crate::dsp::riff_builder::{assemble_riff_arrangement, build_preview_summary, AssembledRiffTrack};
 use crate::models::{
-    format_pitch_class, ChordEvent, ChordQuality, ExportAudioRequest, ExportAudioResult,
-    ExportTarget, JamMasterParams, PlaybackSourceMode, PlaybackTelemetry, RecentSessionEntry,
-    RiffBuilderPreview, RiffSessionFile, RiffSlice, SavedLoop, TrackAnalysis,
+    format_pitch_class, AiModelDownloadProgress, AiModelStatus, ChordEngineMode, ChordEvent,
+    ChordQuality, ExportAudioRequest, ExportAudioResult, ExportTarget, JamMasterParams,
+    PlaybackSourceMode, PlaybackTelemetry, RecentSessionEntry, RiffBuilderPreview,
+    RiffSessionFile, RiffSlice, SavedLoop, TrackAnalysis,
 };
 use crate::storage::{
     load_recent_sessions, load_session_file, record_recent_session, save_session_file,
@@ -34,6 +38,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub engine: RealtimeAudioEngine,
     pub session: RwLock<Option<SessionSnapshot>>,
+    pub preferred_engine: RwLock<ChordEngineMode>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -50,15 +55,22 @@ pub struct LoadedSessionPayload {
 
 impl AppState {
     pub fn new(data_dir: PathBuf) -> Self {
+        let initial_engine = if ai_chords::get_ai_model_status(&data_dir).installed {
+            ChordEngineMode::AiBtc
+        } else {
+            ChordEngineMode::FastDsp
+        };
         Self {
             data_dir,
             engine: RealtimeAudioEngine::start(),
             session: RwLock::new(None),
+            preferred_engine: RwLock::new(initial_engine),
         }
     }
 
     pub fn install_buffer(&self, buf: StereoAudioBuffer) -> LoadedSessionPayload {
-        let analysis = analyze_track(&buf);
+        let engine_mode = *self.preferred_engine.read();
+        let analysis = analyze_track_with_engine(&buf, engine_mode, Some(&self.data_dir));
         let default_loop_end = if analysis.beats.len() >= 16 {
             analysis.beats[16].time_sec
         } else {
@@ -256,7 +268,8 @@ pub fn update_beat_grid(
     let clamped_ts = time_sig_beats.clamp(2, 12);
     let clamped_phase = downbeat_phase % clamped_ts;
 
-    let (beats, chords, key) = recompute_beat_grid_and_chords(
+    let engine_mode = *state.preferred_engine.read();
+    let (beats, chords, key, active_engine) = recompute_beat_grid_and_chords(
         &sess.buffer,
         clamped_bpm,
         clamped_ts,
@@ -264,6 +277,8 @@ pub fn update_beat_grid(
         beat_offset_ms,
         sess.analysis.detected_tuning_cents,
         &sess.analysis.chords,
+        engine_mode,
+        Some(&state.data_dir),
     );
 
     sess.analysis.active_bpm = clamped_bpm;
@@ -273,6 +288,7 @@ pub fn update_beat_grid(
     sess.analysis.beats = beats;
     sess.analysis.chords = chords;
     sess.analysis.key = key;
+    sess.analysis.chord_engine = active_engine;
 
     // Update engine's active song & riff tracks
     state
@@ -344,6 +360,95 @@ pub fn reset_detected_chords(state: State<'_, AppState>) -> Result<Vec<ChordEven
     sess.analysis.chords = sess.original_detected_chords.clone();
     refresh_engine_chords(sess, &state.engine);
     Ok(sess.analysis.chords.clone())
+}
+
+#[tauri::command]
+pub fn get_ai_model_status(state: State<'_, AppState>) -> AiModelStatus {
+    ai_chords::get_ai_model_status(&state.data_dir)
+}
+
+#[tauri::command]
+pub async fn download_ai_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AiModelStatus, String> {
+    let data_dir = state.data_dir.clone();
+    let app_clone = app.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        ai_chords::download_btc_model(&data_dir, |downloaded, total| {
+            let percent = if total > 0 {
+                (downloaded as f32 / total as f32 * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+            let _ = app_clone.emit(
+                "ai-model-download-progress",
+                AiModelDownloadProgress {
+                    downloaded,
+                    total,
+                    percent,
+                },
+            );
+        })
+    })
+    .await
+    .map_err(|e| format!("Download task failed: {e}"))?
+    .map_err(|e| e.to_string())?;
+
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn set_chord_engine(
+    mode: ChordEngineMode,
+    state: State<'_, AppState>,
+) -> Result<TrackAnalysis, String> {
+    if mode == ChordEngineMode::AiBtc && !ai_chords::get_ai_model_status(&state.data_dir).installed
+    {
+        return Err("AI chord model is not installed yet. Download it first.".to_string());
+    }
+
+    *state.preferred_engine.write() = mode;
+
+    let (buf, beats, tuning_cents, prev_chords) = {
+        let guard = state.session.read();
+        let sess = guard
+            .as_ref()
+            .ok_or_else(|| "No active track loaded".to_string())?;
+        (
+            sess.buffer.clone(),
+            sess.analysis.beats.clone(),
+            sess.analysis.detected_tuning_cents,
+            sess.analysis.chords.clone(),
+        )
+    };
+
+    let data_dir = state.data_dir.clone();
+    let (chords, key, active_engine) = tauri::async_runtime::spawn_blocking(move || {
+        redetect_chords_with_engine(
+            &buf,
+            &beats,
+            tuning_cents,
+            &prev_chords,
+            mode,
+            Some(&data_dir),
+        )
+    })
+    .await
+    .map_err(|e| format!("Chord re-analysis failed: {e}"))?;
+
+    let mut guard = state.session.write();
+    let sess = guard
+        .as_mut()
+        .ok_or_else(|| "No active track loaded".to_string())?;
+
+    sess.original_detected_chords = chords.clone();
+    sess.analysis.chords = chords;
+    sess.analysis.key = key;
+    sess.analysis.chord_engine = active_engine;
+    refresh_engine_chords(sess, &state.engine);
+
+    Ok(sess.analysis.clone())
 }
 
 #[tauri::command]
@@ -462,7 +567,8 @@ pub fn open_riff_session(
     {
         let mut guard = state.session.write();
         if let Some(ref mut sess) = *guard {
-            let (beats, _, key) = recompute_beat_grid_and_chords(
+            let engine_mode = *state.preferred_engine.read();
+            let (beats, _, key, active_engine) = recompute_beat_grid_and_chords(
                 &sess.buffer,
                 file.bpm,
                 file.time_sig_beats,
@@ -470,7 +576,10 @@ pub fn open_riff_session(
                 file.beat_offset_ms,
                 sess.analysis.detected_tuning_cents,
                 &[],
+                engine_mode,
+                Some(&state.data_dir),
             );
+            sess.analysis.chord_engine = active_engine;
             sess.analysis.active_bpm = file.bpm;
             sess.analysis.time_sig_beats = file.time_sig_beats;
             sess.analysis.downbeat_phase = file.downbeat_phase;

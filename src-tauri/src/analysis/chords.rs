@@ -720,6 +720,25 @@ fn compute_nnls_chroma_frames(
         });
     }
 
+    // Temporal median smoothing (9 frames ≈ 0.42s) on harmonic chroma to suppress transient
+    // vocal melody notes and guitar fills before beat aggregation.
+    if out.len() >= 5 {
+        const MED_HALF: usize = 4; // 9-frame window
+        let orig_full: Vec<[f32; 12]> = out.iter().map(|f| f.full).collect();
+        let mut buf = [0.0_f32; MED_HALF * 2 + 1];
+        for t in 0..out.len() {
+            let lo = t.saturating_sub(MED_HALF);
+            let hi = (t + MED_HALF + 1).min(out.len());
+            let len = hi - lo;
+            for pc in 0..12 {
+                for (i, ti) in (lo..hi).enumerate() {
+                    buf[i] = orig_full[ti][pc];
+                }
+                out[t].full[pc] = median_in_place(&mut buf[..len]);
+            }
+        }
+    }
+
     out
 }
 
@@ -1131,16 +1150,17 @@ fn run_viterbi(
     for t in 1..n_win {
         let w = windows[t];
         let base_stay = if w.is_downbeat && !w.is_half_beat {
-            0.10_f32
+            0.22_f32
         } else if w.is_mid_bar && !w.is_half_beat {
-            0.19_f32
+            0.38_f32
         } else if !w.is_half_beat {
-            0.27_f32
+            0.52_f32
         } else {
-            0.35_f32
+            0.62_f32
         };
-        // Modulate stay bonus by HCDF: strong harmonic jump eases switching, steady harmony locks in
-        let hcdf_scale = (1.15 - 0.85 * win_obs[t].hcdf).clamp(0.25, 1.20);
+        // Modulate stay bonus by HCDF with a protective floor (0.50) so vocal melody movement
+        // cannot collapse self-transition stability and over-segment the track.
+        let hcdf_scale = (1.15 - 0.65 * win_obs[t].hcdf).clamp(0.50, 1.15);
         let stay_bonus = base_stay * hcdf_scale;
 
         // Track top-2 previous states per root (12 roots + NoChord) for fast exact-ish transitions:

@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AiModelDownloadProgress,
+  AiModelStatus,
+  ChordEngineMode,
   ChordEvent,
   ChordQuality,
   ExportAudioRequest,
@@ -58,6 +61,10 @@ export const api = {
       bass,
     }),
   resetDetectedChords: () => invoke<ChordEvent[]>("reset_detected_chords"),
+  getAiModelStatus: () => invoke<AiModelStatus>("get_ai_model_status"),
+  downloadAiModel: () => invoke<AiModelStatus>("download_ai_model"),
+  setChordEngine: (mode: ChordEngineMode) =>
+    invoke<TrackAnalysis>("set_chord_engine", { mode }),
   updateRiffSlices: (slices: RiffSlice[]) =>
     invoke<RiffBuilderPreview | null>("update_riff_slices", { slices }),
   updateSavedLoops: (loops: SavedLoop[]) =>
@@ -81,4 +88,10 @@ export const api = {
     invoke<ExportAudioResult>("export_audio", { req }),
   onTelemetry: (cb: (telemetry: PlaybackTelemetry) => void): Promise<UnlistenFn> =>
     listen<PlaybackTelemetry>("playback-telemetry", (ev) => cb(ev.payload)),
+  onAiDownloadProgress: (
+    cb: (progress: AiModelDownloadProgress) => void
+  ): Promise<UnlistenFn> =>
+    listen<AiModelDownloadProgress>("ai-model-download-progress", (ev) =>
+      cb(ev.payload)
+    ),
 };

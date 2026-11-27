@@ -11,6 +11,21 @@ export type ChordQuality =
   | "aug"
   | "no_chord";
 
+export type ChordEngineMode = "fast_dsp" | "ai_btc";
+
+export interface AiModelStatus {
+  installed: boolean;
+  model_name: string;
+  size_bytes: number;
+  path: string | null;
+}
+
+export interface AiModelDownloadProgress {
+  downloaded: number;
+  total: number;
+  percent: number;
+}
+
 export type ChordFilterMode = "triads_only" | "standard7ths" | "full_extended";
 
 export type IsolateMode = "bypass" | "isolate" | "mute";
@@ -72,6 +87,7 @@ export interface TrackAnalysis {
   downbeat_phase: number;
   beat_offset_ms: number;
   key: SongKey;
+  chord_engine: ChordEngineMode;
   beats: BeatMarker[];
   chords: ChordEvent[];
   waveform: WaveformOverview;

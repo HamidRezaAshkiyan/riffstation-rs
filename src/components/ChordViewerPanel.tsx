@@ -2,9 +2,13 @@ import { useMemo } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Cpu,
+  Download,
   Edit3,
   FlipHorizontal,
+  Loader2,
   RotateCcw,
+  Sparkles,
 } from "lucide-react";
 import {
   chordIntervals,
@@ -48,7 +52,15 @@ export function ChordViewerPanel() {
     openChordEditor,
     resetChords,
     seekTo,
+    aiModelStatus,
+    aiDownloadProgress,
+    isDownloadingAi,
+    isReanalyzingChords,
+    setChordEngine,
   } = useRiffStore();
+
+  const activeEngine = analysis?.chord_engine ?? "fast_dsp";
+  const aiInstalled = aiModelStatus?.installed ?? false;
 
   const isRiffMode = telemetry.source_mode === "riff_builder" && riffPreview;
   const chords = isRiffMode ? riffPreview.chords : analysis?.chords ?? [];
@@ -193,8 +205,61 @@ export function ChordViewerPanel() {
           )}
         </div>
 
-        {/* Chord Complexity Filter + Flats/Lefty + Reset */}
+        {/* Chord Engine (Fast DSP vs AI BTC) + Complexity Filter + Flats/Lefty + Reset */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          {!isRiffMode && (
+            <div
+              className="flex items-center rounded-lg bg-zinc-950 border border-zinc-800 p-0.5"
+              role="group"
+              aria-label="Chord Recognition Engine"
+            >
+              <button
+                type="button"
+                disabled={isDownloadingAi || isReanalyzingChords}
+                onClick={() => setChordEngine("fast_dsp")}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition cursor-pointer disabled:opacity-60 ${
+                  activeEngine === "fast_dsp"
+                    ? "bg-zinc-800 text-zinc-100"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+                title="Built-in pure-Rust DSP detector (instant, offline, zero download)"
+              >
+                <Cpu className="w-3 h-3 text-cyan-400" />
+                Fast DSP
+              </button>
+              <button
+                type="button"
+                disabled={isDownloadingAi || isReanalyzingChords}
+                onClick={() => setChordEngine("ai_btc")}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition cursor-pointer disabled:opacity-60 ${
+                  activeEngine === "ai_btc"
+                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+                title={
+                  aiInstalled
+                    ? "On-device BTC Transformer AI (ISMIR 2019, 170 chord classes, local CPU inference)"
+                    : "Download 13 MB BTC Transformer AI model (one-time, SHA-256 verified, runs locally offline)"
+                }
+              >
+                {isDownloadingAi || isReanalyzingChords ? (
+                  <Loader2 className="w-3 h-3 animate-spin text-emerald-400" />
+                ) : aiInstalled ? (
+                  <Sparkles className="w-3 h-3 text-emerald-400" />
+                ) : (
+                  <Download className="w-3 h-3 text-emerald-400" />
+                )}
+                {isDownloadingAi
+                  ? `AI · ${Math.round(aiDownloadProgress?.percent ?? 0)}%`
+                  : isReanalyzingChords
+                    ? "Analyzing…"
+                    : aiInstalled
+                      ? "AI · BTC"
+                      : "AI · BTC (13 MB)"}
+              </button>
+            </div>
+          )}
+
           <div className="flex items-center gap-1">
             <label htmlFor="chord-complexity" className="text-zinc-400">
               Chords:

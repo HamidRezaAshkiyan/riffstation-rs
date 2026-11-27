@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { api, isTauriRuntime } from "../lib/tauri";
 import type {
+  AiModelDownloadProgress,
+  AiModelStatus,
+  ChordEngineMode,
   ChordEvent,
   ChordQuality,
   ExportAudioRequest,
@@ -46,6 +49,11 @@ interface RiffStoreState {
   exportModalOpen: boolean;
   shortcutsModalOpen: boolean;
 
+  aiModelStatus: AiModelStatus | null;
+  aiDownloadProgress: AiModelDownloadProgress | null;
+  isDownloadingAi: boolean;
+  isReanalyzingChords: boolean;
+
   // Actions
   initApp: () => Promise<void>;
   loadDemo: () => Promise<void>;
@@ -87,6 +95,9 @@ interface RiffStoreState {
     bass: number | null
   ) => Promise<void>;
   resetChords: () => Promise<void>;
+  refreshAiModelStatus: () => Promise<void>;
+  setChordEngine: (mode: ChordEngineMode) => Promise<void>;
+  downloadAndEnableAi: () => Promise<void>;
 
   addCurrentLoopToRiffBuilder: (name?: string) => Promise<void>;
   addBarRangeToRiffBuilder: (startBar: number, endBar: number) => Promise<void>;
@@ -226,6 +237,7 @@ function buildBrowserFallbackPayload(): LoadedSessionPayload {
       downbeat_phase: 0,
       beat_offset_ms: 0,
       key: { root: 9, is_minor: true, confidence: 0.92 },
+      chord_engine: "fast_dsp",
       beats,
       chords,
       waveform: {
@@ -310,8 +322,15 @@ export const useRiffStore = create<RiffStoreState>((set, get) => ({
   editingChord: null,
   exportModalOpen: false,
   shortcutsModalOpen: false,
+  aiModelStatus: null,
+  aiDownloadProgress: null,
+  isDownloadingAi: false,
+  isReanalyzingChords: false,
 
   initApp: async () => {
+    if (isTauriRuntime()) {
+      await get().refreshAiModelStatus();
+    }
     await get().loadDemo();
     if (isTauriRuntime()) {
       try {
@@ -731,4 +750,79 @@ export const useRiffStore = create<RiffStoreState>((set, get) => ({
   setShortcutsModalOpen: (shortcutsModalOpen) => set({ shortcutsModalOpen }),
   clearMessages: () => set({ statusMessage: null, errorMessage: null }),
   applyTelemetry: (telemetry) => set({ telemetry }),
+
+  refreshAiModelStatus: async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const status = await api.getAiModelStatus();
+      set({ aiModelStatus: status });
+    } catch {
+      // ignore
+    }
+  },
+
+  setChordEngine: async (mode: ChordEngineMode) => {
+    if (!isTauriRuntime()) return;
+    const { aiModelStatus } = get();
+    if (mode === "ai_btc" && !aiModelStatus?.installed) {
+      await get().downloadAndEnableAi();
+      return;
+    }
+    set({
+      isReanalyzingChords: true,
+      errorMessage: null,
+      statusMessage:
+        mode === "ai_btc"
+          ? "Re-analyzing chords with on-device BTC Transformer AI..."
+          : "Re-analyzing chords with Fast DSP...",
+    });
+    try {
+      const updated = await api.setChordEngine(mode);
+      set({
+        isReanalyzingChords: false,
+        analysis: updated,
+        inspectedChordId: null,
+        voicingIndex: 0,
+        statusMessage:
+          updated.chord_engine === "ai_btc"
+            ? `AI (BTC) detected ${updated.chords.length} chord segments`
+            : `Fast DSP detected ${updated.chords.length} chord segments`,
+      });
+    } catch (err) {
+      set({ isReanalyzingChords: false, errorMessage: String(err) });
+    }
+  },
+
+  downloadAndEnableAi: async () => {
+    if (!isTauriRuntime() || get().isDownloadingAi) return;
+    set({
+      isDownloadingAi: true,
+      aiDownloadProgress: { downloaded: 0, total: 13_069_786, percent: 0 },
+      errorMessage: null,
+      statusMessage: "Downloading on-device BTC AI chord model (13 MB)...",
+    });
+
+    let unlisten: (() => void) | undefined;
+    try {
+      unlisten = await api.onAiDownloadProgress((progress) => {
+        set({ aiDownloadProgress: progress });
+      });
+      const status = await api.downloadAiModel();
+      set({
+        aiModelStatus: status,
+        isDownloadingAi: false,
+        aiDownloadProgress: null,
+        statusMessage: "BTC AI model installed & verified (SHA-256). Analyzing track...",
+      });
+      await get().setChordEngine("ai_btc");
+    } catch (err) {
+      set({
+        isDownloadingAi: false,
+        aiDownloadProgress: null,
+        errorMessage: `AI model download failed: ${String(err)}`,
+      });
+    } finally {
+      unlisten?.();
+    }
+  },
 }));
