@@ -306,6 +306,7 @@ export default function App() {
         <div className="hidden sm:flex items-center gap-4 font-mono text-zinc-500">
           <span>DSP: 44.1kHz Stereo WSOLA + 2048-pt STFT</span>
           <span>Space: Play · L: Loop · M: Click · I: Isolate · ?: Help</span>
+          <span className="text-zinc-400">v{__APP_VERSION__}</span>
         </div>
       </footer>
 

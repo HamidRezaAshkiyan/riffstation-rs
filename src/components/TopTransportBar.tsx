@@ -143,8 +143,16 @@ export function TopTransportBar() {
             <Music2 className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-sm font-semibold tracking-tight text-zinc-100 leading-none">
-              Riffstation<span className="text-emerald-400">-rs</span>
+            <div className="flex items-center gap-1.5 leading-none">
+              <span className="text-sm font-semibold tracking-tight text-zinc-100">
+                Riffstation<span className="text-emerald-400">-rs</span>
+              </span>
+              <span
+                className="rounded bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400"
+                title={`Riffstation-rs v${__APP_VERSION__}`}
+              >
+                v{__APP_VERSION__}
+              </span>
             </div>
             <div
               className="text-[11px] text-zinc-400 max-w-[190px] truncate mt-0.5"
