@@ -52,7 +52,7 @@ jobs:
 
             Modern native cross-platform (**macOS** & **Windows**) guitar practice & transcription studio achieving **1:1 feature parity with Riffstation Pro 1.6**:
 
-            - **Automatic Chord & Key Recognition**: Beat-synchronous 12-bin harmonic + bass chromagram with Viterbi HMM decoding (`Maj`, `Min`, `7`, `Maj7`, `m7`, `5`, `sus2`, `sus4`, `dim`, `aug`), manual chord editing, Virtual Capo (`0–11` + Auto-Suggest), and Guitar / Ukulele / Mandolin / Bass / Piano diagrams.
+            - **Automatic Chord & Key Recognition**: Stereo power-spectrum fusion, dual-resolution log-frequency filterbank (1.35 Hz bass resolution), 2D median-filter HPSS, NNLS harmonic deconvolution, and joint key-conditioned music-theoretic Viterbi HMM (`Maj`, `Min`, `7`, `Maj7`, `m7`, `5`, `sus2`, `sus4`, `dim`, `aug` + slash inversions), manual chord editing, Virtual Capo (`0–11` + Auto-Suggest), and Guitar / Ukulele / Mandolin / Bass / Piano diagrams.
             - **Jam Master Real-Time DSP**: Stereo phase-locked WSOLA Slow-Downer (`25%–200%`) + Loop Speed Trainer, independent Pitch Shift (`±12` st) & Fine Tune (`±100` cents), and 2048-pt STFT Stereo-Azimuth + Low/High Bandpass Guitar Isolate & Mute with live 180° Azimuth Radar.
             - **Riff Builder & Studio WAV Export**: Slice & rearrange song bars with 12ms equal-power crossfades, save `.rfs` project sessions, and render 16-bit / 24-bit processed PCM `.wav` audio.
           releaseDraft: false
