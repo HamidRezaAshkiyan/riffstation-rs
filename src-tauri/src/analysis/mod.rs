@@ -10,8 +10,9 @@ pub fn analyze_track(buf: &StereoAudioBuffer) -> TrackAnalysis {
     let mono = mix_to_mono(&buf.left, &buf.right);
     let tuning_cents = tuning::estimate_tuning_cents(&mono, buf.sample_rate);
     let beat_analysis = beats::detect_beats_and_tempo(&mono, buf.sample_rate, 4);
-    let (chords, key) = chords::detect_chords_and_key(
-        &mono,
+    let (chords, key) = chords::detect_chords_and_key_stereo(
+        &buf.left,
+        &buf.right,
         buf.sample_rate,
         &beat_analysis.beats,
         buf.duration_sec(),
@@ -60,8 +61,9 @@ pub fn recompute_beat_grid_and_chords(
         downbeat_phase,
         beat_offset_ms,
     );
-    let (mut detected_chords, key) = chords::detect_chords_and_key(
-        &mono,
+    let (mut detected_chords, key) = chords::detect_chords_and_key_stereo(
+        &buf.left,
+        &buf.right,
         buf.sample_rate,
         &beats,
         buf.duration_sec(),

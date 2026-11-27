@@ -140,16 +140,28 @@ mod tests {
                 .expect("Chord must cover timestamp")
         };
 
-        let c_bar1 = chord_at(1.0); // Am (root = 9, Min)
-        let c_bar2 = chord_at(3.0); // F  (root = 5, Maj)
-        let c_bar3 = chord_at(5.0); // C  (root = 0, Maj)
-        let c_bar4 = chord_at(7.0); // G  (root = 7, Maj)
+        let c_bar1 = chord_at(1.0); // Am  (root = 9, Min)
+        let c_bar2 = chord_at(3.0); // F   (root = 5, Maj)
+        let c_bar3 = chord_at(5.0); // C   (root = 0, Maj)
+        let c_bar4 = chord_at(7.0); // G   (root = 7, Maj)
+        let c_bar5 = chord_at(9.0); // Dm7 (root = 2, Min7)
+        let c_bar6 = chord_at(11.0); // E7 (root = 4, Dom7)
+        let c_bar7 = chord_at(13.0); // Am (root = 9, Min)
+        let c_bar8 = chord_at(15.0); // E7 (root = 4, Dom7)
 
         assert_eq!(format_pitch_class(c_bar1.root, false), "A");
         assert_eq!(c_bar1.quality.simplify(ChordFilterMode::TriadsOnly), ChordQuality::Min);
         assert_eq!(format_pitch_class(c_bar2.root, false), "F");
         assert_eq!(format_pitch_class(c_bar3.root, false), "C");
         assert_eq!(format_pitch_class(c_bar4.root, false), "G");
+        assert_eq!(format_pitch_class(c_bar5.root, false), "D");
+        assert_eq!(c_bar5.quality.simplify(ChordFilterMode::TriadsOnly), ChordQuality::Min);
+        assert_eq!(format_pitch_class(c_bar6.root, false), "E");
+        assert_eq!(c_bar6.quality.simplify(ChordFilterMode::TriadsOnly), ChordQuality::Maj);
+        assert_eq!(format_pitch_class(c_bar7.root, false), "A");
+        assert_eq!(c_bar7.quality.simplify(ChordFilterMode::TriadsOnly), ChordQuality::Min);
+        assert_eq!(format_pitch_class(c_bar8.root, false), "E");
+        assert_eq!(c_bar8.quality.simplify(ChordFilterMode::TriadsOnly), ChordQuality::Maj);
     }
 
     #[test]
