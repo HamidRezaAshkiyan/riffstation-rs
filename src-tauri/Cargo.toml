@@ -1,0 +1,38 @@
+[package]
+name = "riffstation-rs"
+version = "1.0.0"
+description = "Modern cross-platform 1:1 Riffstation guitar practice studio — automatic chord detection, Jam Master slow-downer/pitch/isolate DSP, and Riff Builder"
+authors = ["HamidReza Ashkiyan"]
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "riffstation_rs_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+
+# Audio decoding, real-time output, FFT & WAV rendering
+cpal = "0.15"
+symphonia = { version = "0.5", features = ["all"] }
+rustfft = "6.2"
+hound = "3.5"
+crossbeam-channel = "0.5"
+
+# Concurrency, state & serialization
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+thiserror = "2"
+anyhow = "1"
+
+[dev-dependencies]
+tempfile = "3"

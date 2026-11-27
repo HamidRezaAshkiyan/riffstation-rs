@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Riffstation-rs — Modern Guitar Practice, Chord Detection &amp; Jam Studio for macOS &amp; Windows</title>
+    <meta
+      name="description"
+      content="Native Rust + Tauri v2 cross-platform 1:1 Riffstation Pro clone for macOS and Windows. Automatic chord detection, WSOLA slow-downer, pitch/capo shift, STFT guitar isolation, and Riff Builder."
+    />
+    <link rel="icon" type="image/png" href="./icon.png" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #09090b;
+        --bg-elev: #111115;
+        --bg-card: rgba(24, 24, 29, 0.78);
+        --border: rgba(255, 255, 255, 0.09);
+        --border-strong: rgba(255, 255, 255, 0.16);
+        --text: #fafafa;
+        --text-muted: #a1a1aa;
+        --text-dim: #71717a;
+        --emerald: #10b981;
+        --emerald-soft: rgba(16, 185, 129, 0.15);
+        --cyan: #06b6d4;
+        --cyan-soft: rgba(6, 182, 212, 0.15);
+        --amber: #f59e0b;
+        --radius: 16px;
+        scrollbar-color: #52525b #18181b;
+        scrollbar-width: auto;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      ::selection {
+        background: rgba(16, 185, 129, 0.3);
+        color: #fafafa;
+      }
+
+      .glow {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: -1;
+        background:
+          radial-gradient(650px 440px at 18% 8%, rgba(16, 185, 129, 0.14), transparent 70%),
+          radial-gradient(600px 440px at 82% 14%, rgba(6, 182, 212, 0.12), transparent 70%);
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      code,
+      pre,
+      .mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+
+      .container {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      nav {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        backdrop-filter: blur(14px);
+        background: rgba(9, 9, 11, 0.8);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .nav-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 64px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 700;
+        font-size: 1.05rem;
+      }
+
+      .brand img {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        font-size: 0.9rem;
+        color: var(--text-muted);
+      }
+
+      .nav-links a:hover {
+        color: var(--text);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 11px 20px;
+        border-radius: 12px;
+        font-weight: 600;
+        font-size: 0.92rem;
+        border: 1px solid var(--border-strong);
+        transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        transform: translateY(-1px);
+      }
+
+      .btn-primary {
+        background: var(--emerald);
+        color: #052e1f;
+        border-color: #34d399;
+      }
+
+      .btn-primary:hover {
+        background: #34d399;
+      }
+
+      .btn-secondary {
+        background: var(--bg-elev);
+        color: var(--text);
+      }
+
+      .btn-secondary:hover {
+        border-color: var(--cyan);
+      }
+
+      /* Hero */
+      .hero {
+        padding: 76px 0 48px;
+        text-align: center;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 14px;
+        border-radius: 999px;
+        background: var(--emerald-soft);
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        color: #6ee7b7;
+        font-size: 0.8rem;
+        font-weight: 600;
+        margin-bottom: 20px;
+      }
+
+      h1 {
+        font-size: clamp(2.2rem, 5vw, 3.6rem);
+        line-height: 1.12;
+        letter-spacing: -0.03em;
+        margin: 0 auto 18px;
+        max-width: 860px;
+      }
+
+      .grad {
+        background: linear-gradient(135deg, #34d399 0%, #22d3ee 100%);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+
+      .subtitle {
+        color: var(--text-muted);
+        font-size: 1.1rem;
+        max-width: 720px;
+        margin: 0 auto 30px;
+      }
+
+      .cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 12px;
+        margin-bottom: 44px;
+      }
+
+      /* Interactive Studio Mockup */
+      .studio-window {
+        background: #0c0c10;
+        border: 1px solid var(--border-strong);
+        border-radius: 18px;
+        overflow: hidden;
+        box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.85);
+        text-align: left;
+      }
+
+      .win-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 16px;
+        background: #121218;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.8rem;
+      }
+
+      .dots {
+        display: flex;
+        gap: 7px;
+      }
+
+      .dots span {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+      }
+
+      .chord-highway {
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        background: #15151d;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .chord-cell {
+        padding: 9px 12px;
+        font-weight: 700;
+        font-size: 0.86rem;
+        border-right: 1px solid var(--border);
+        color: #d4d4d8;
+      }
+
+      .chord-cell.active {
+        background: rgba(16, 185, 129, 0.24);
+        color: #6ee7b7;
+      }
+
+      .wave-strip {
+        height: 84px;
+        background:
+          linear-gradient(90deg, rgba(16, 185, 129, 0.14) 0%, rgba(16, 185, 129, 0.14) 50%, transparent 50%),
+          repeating-linear-gradient(
+            90deg,
+            rgba(34, 211, 238, 0.65) 0px,
+            rgba(34, 211, 238, 0.65) 2px,
+            transparent 2px,
+            transparent 6px
+          );
+        background-size: 100% 100%, 100% 54%;
+        background-position: center;
+        background-repeat: no-repeat;
+        border-bottom: 1px solid var(--border);
+        position: relative;
+      }
+
+      .studio-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+        padding: 18px;
+      }
+
+      .rack {
+        background: #13131a;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 16px;
+      }
+
+      .rack-label {
+        font-size: 0.74rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--emerald);
+        font-weight: 700;
+      }
+
+      /* Install Tabs (modern-web-guidance: tabs) */
+      .install-box {
+        max-width: 780px;
+        margin: 56px auto 0;
+        background: var(--bg-card);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius);
+        overflow: hidden;
+      }
+
+      .tablist {
+        display: flex;
+        border-bottom: 1px solid var(--border);
+        background: #121217;
+        overflow-x: auto;
+      }
+
+      [role="tab"] {
+        position: relative;
+        flex: none;
+        background: transparent;
+        border: 0;
+        color: var(--text-muted);
+        padding: 12px 20px;
+        font-size: 0.86rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      [role="tab"][aria-selected="true"] {
+        color: var(--text);
+      }
+
+      [role="tab"][aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0 0;
+        border-block-end: 3px solid var(--emerald);
+      }
+
+      .tabpanel-inner {
+        padding: 18px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .tabpanel-inner code {
+        font-size: 0.84rem;
+        color: #a7f3d0;
+        overflow-x: auto;
+        white-space: nowrap;
+      }
+
+      /* Feature Cards */
+      section.features {
+        padding: 72px 0;
+      }
+
+      .section-title {
+        text-align: center;
+        font-size: 2rem;
+        margin: 0 0 12px;
+      }
+
+      .section-sub {
+        text-align: center;
+        color: var(--text-muted);
+        max-width: 660px;
+        margin: 0 auto 42px;
+      }
+
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+        gap: 18px;
+      }
+
+      .card {
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 24px;
+      }
+
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 1.1rem;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--text-muted);
+        font-size: 0.92rem;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+      }
+
+      th,
+      td {
+        padding: 13px 18px;
+        text-align: left;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.9rem;
+      }
+
+      th {
+        background: #14141a;
+        color: #d4d4d8;
+      }
+
+      footer {
+        border-top: 1px solid var(--border);
+        padding: 36px 0;
+        margin-top: 64px;
+        color: var(--text-dim);
+        font-size: 0.88rem;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="glow"></div>
+
+    <nav>
+      <div class="container nav-inner">
+        <a href="#" class="brand">
+          <img src="./icon.png" alt="Riffstation-rs icon" />
+          <span>Riffstation<span style="color: var(--emerald)">-rs</span></span>
+        </a>
+        <div class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#install">Install</a>
+          <a href="#parity">1:1 Parity</a>
+          <a
+            href="https://github.com/HamidRezaAshkiyan/riffstation-rs"
+            target="_blank"
+            rel="noopener"
+            >GitHub</a
+          >
+        </div>
+      </div>
+    </nav>
+
+    <header class="hero container">
+      <div class="badge">v1.0.0 · Native Rust + Tauri v2 · macOS &amp; Windows</div>
+      <h1>
+        Every feature of <span class="grad">Riffstation Pro</span>, reborn natively for modern desktop.
+      </h1>
+      <p class="subtitle">
+        Automatic Major/Minor/7th chord recognition, synced Guitar/Ukulele/Mandolin/Piano diagrams,
+        WSOLA pitch-locked slow-downer, STFT stereo-azimuth guitar isolation, and Riff Builder —
+        compiled to a lightweight native binary.
+      </p>
+
+      <div class="cta-row">
+        <a
+          class="btn btn-primary"
+          href="https://github.com/HamidRezaAshkiyan/riffstation-rs/releases/latest"
+        >
+          Download for macOS (.dmg)
+        </a>
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/HamidRezaAshkiyan/riffstation-rs/releases/latest"
+        >
+          Download for Windows (.exe / .msi)
+        </a>
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/HamidRezaAshkiyan/riffstation-rs"
+          target="_blank"
+          rel="noopener"
+        >
+          View Source on GitHub
+        </a>
+      </div>
+
+      <!-- Studio UI Preview -->
+      <div class="studio-window">
+        <div class="win-bar">
+          <div class="dots">
+            <span style="background: #ef4444"></span>
+            <span style="background: #f59e0b"></span>
+            <span style="background: #10b981"></span>
+          </div>
+          <div class="mono" style="color: #a1a1aa">
+            Sunset Riff in Am · 120.0 BPM · Key: Am · Capo: Off
+          </div>
+          <div class="mono" style="color: var(--emerald)">DSP: 44.1kHz WSOLA + STFT</div>
+        </div>
+
+        <div class="chord-highway mono">
+          <div class="chord-cell active">Am</div>
+          <div class="chord-cell">F</div>
+          <div class="chord-cell">C</div>
+          <div class="chord-cell">G</div>
+          <div class="chord-cell">Dm7</div>
+          <div class="chord-cell">E7</div>
+          <div class="chord-cell">Am</div>
+          <div class="chord-cell">E7</div>
+        </div>
+
+        <div class="wave-strip"></div>
+
+        <div class="studio-grid">
+          <div class="rack">
+            <div class="rack-label">Chord Viewer &amp; Capo</div>
+            <div style="font-size: 2.5rem; font-weight: 800; margin: 6px 0">
+              Am <span style="font-size: 0.95rem; color: #a1a1aa; font-weight: 500">→ Next: F</span>
+            </div>
+            <div style="font-size: 0.85rem; color: var(--text-muted)">
+              Guitar (Open / Barre voicings), Ukulele, Mandolin, Bass &amp; Piano + Auto-Suggest Capo
+            </div>
+          </div>
+
+          <div class="rack">
+            <div class="rack-label" style="color: var(--cyan)">Jam Master DSP</div>
+            <div class="mono" style="font-size: 0.9rem; margin: 10px 0; color: #e4e4e7">
+              Tempo: <strong>75% (90 BPM)</strong> · Pitch: <strong>-1 st (Eb)</strong> · Fine: <strong>0c</strong>
+            </div>
+            <div style="font-size: 0.85rem; color: var(--text-muted)">
+              Phase-locked stereo WSOLA time-stretching + progressive Loop Speed Trainer
+            </div>
+          </div>
+
+          <div class="rack">
+            <div class="rack-label" style="color: var(--amber)">Isolate / Mute &amp; Riff Builder</div>
+            <div class="mono" style="font-size: 0.9rem; margin: 10px 0; color: #e4e4e7">
+              Mode: <strong>Isolate (-58L)</strong> · Band: <strong>160Hz – 6.2kHz</strong>
+            </div>
+            <div style="font-size: 0.85rem; color: var(--text-muted)">
+              180° Stereo Azimuth Radar + multi-bar Riff Builder timeline &amp; 24-bit WAV export
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- One-line Terminal Installer Tabs -->
+      <div id="install" class="install-box">
+        <div class="tablist" role="tablist" aria-label="Operating System Installer">
+          <button type="button" role="tab" id="tab-mac" aria-selected="true" onclick="selectOs('mac')">
+            macOS (Bash / Zsh)
+          </button>
+          <button type="button" role="tab" id="tab-win" aria-selected="false" onclick="selectOs('win')">
+            Windows (PowerShell 7)
+          </button>
+        </div>
+
+        <div role="tabpanel" id="panel-mac" aria-labelledby="tab-mac">
+          <div class="tabpanel-inner">
+            <code id="cmd-mac">curl -fsSL https://raw.githubusercontent.com/HamidRezaAshkiyan/riffstation-rs/main/scripts/install.sh | bash</code>
+            <button type="button" class="btn btn-secondary" style="padding: 6px 12px; font-size: 0.8rem" onclick="copyCmd('cmd-mac', this)">
+              Copy
+            </button>
+          </div>
+        </div>
+
+        <div role="tabpanel" id="panel-win" aria-labelledby="tab-win" hidden>
+          <div class="tabpanel-inner">
+            <code id="cmd-win">irm https://raw.githubusercontent.com/HamidRezaAshkiyan/riffstation-rs/main/scripts/install.ps1 | iex</code>
+            <button type="button" class="btn btn-secondary" style="padding: 6px 12px; font-size: 0.8rem" onclick="copyCmd('cmd-win', this)">
+              Copy
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section id="features" class="features container">
+      <h2 class="section-title">Complete Studio Feature Set</h2>
+      <p class="section-sub">
+        100% offline, zero subscriptions, zero telemetry — powered by native Rust CoreAudio &amp; WASAPI processing.
+      </p>
+
+      <div class="cards">
+        <div class="card">
+          <h3>Automatic Chord &amp; Key Detection</h3>
+          <p>
+            Extracts Major, Minor, Dominant 7th, Major 7th, Minor 7th, Sus, Dim, Aug, and Power chords synced
+            directly to detected beats via harmonic + bass chromagrams and Viterbi HMM decoding.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Pitch-Locked Slow Downer &amp; Speed Trainer</h3>
+          <p>
+            Slow fast guitar solos down to 25% or speed up to 200% with zero pitch shift, or activate the
+            Loop Speed Trainer to automatically ramp up tempo as you master a riff.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Stereo-Azimuth Guitar Isolate &amp; Mute</h3>
+          <p>
+            Solo panned rhythm/lead guitars to hear every nuance, or mute the original guitar while preserving
+            low-end bass and kick drum (&lt;160 Hz) for an instant backing track.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Key Transpose, Fine Tune &amp; Virtual Capo</h3>
+          <p>
+            Shift audio pitch ±12 semitones, fine-tune ±100 cents (with automatic A=440Hz offset detection),
+            or clamp a Virtual Capo (Frets 1–11) with automatic easy-open-chord suggestions.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Riff Builder Custom Sequencer</h3>
+          <p>
+            Slice your favorite bars from any MP3/FLAC/WAV, rearrange them with custom repeat counts and
+            per-slice transposition, and play back seamlessly with 12ms equal-power crossfades.
+          </p>
+        </div>
+        <div class="card">
+          <h3>.rfs Sessions &amp; 24-bit WAV Export</h3>
+          <p>
+            Save your edited chord charts, saved riff loops, and DSP settings in portable <code>.rfs</code>
+            session files, or render processed songs and custom riffs to 16/24-bit WAV.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section id="parity" class="container" style="padding-bottom: 40px">
+      <h2 class="section-title">1:1 Riffstation Pro 1.6 Comparison</h2>
+      <p class="section-sub">Every classic module preserved and modernized.</p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Module</th>
+            <th>Riffstation Pro 1.6</th>
+            <th>Riffstation-rs v1.0.0</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Chord Recognition</strong></td>
+            <td>Maj, Min, 7th chords + manual edit</td>
+            <td>Maj, Min, 7, Maj7, m7, 5, sus2/4, dim, aug, slash bass + manual edit</td>
+          </tr>
+          <tr>
+            <td><strong>Chord Diagrams</strong></td>
+            <td>Guitar + Capo (0–11)</td>
+            <td>Guitar (multi-voicing + 12-fret neck), Ukulele, Mandolin, Bass, Piano + Auto-Capo</td>
+          </tr>
+          <tr>
+            <td><strong>Tempo &amp; Pitch</strong></td>
+            <td>0.5×–2.0× speed, ±12 st, ±100c fine tune</td>
+            <td>0.25×–2.0× WSOLA + Loop Speed Trainer, ±12 st, ±100c + Match 440Hz</td>
+          </tr>
+          <tr>
+            <td><strong>Isolate / Mute</strong></td>
+            <td>Angle, Width, Separation, Low/High Hz</td>
+            <td>Angle, Width, Separation, Low/High Hz + Live 180° Stereo Azimuth Radar</td>
+          </tr>
+          <tr>
+            <td><strong>Riff Builder &amp; Export</strong></td>
+            <td>Bar slicing, arrangement, WAV export, .rs session</td>
+            <td>Bar slicing, per-slice repeats/transpose, 16/24-bit WAV export, .rfs session</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <div class="container">
+        Built with Rust &amp; Tauri v2 by
+        <a href="https://github.com/HamidRezaAshkiyan" style="color: var(--emerald)">HamidReza Ashkiyan</a>
+        · MIT License
+      </div>
+    </footer>
+
+    <script>
+      function selectOs(os) {
+        const isMac = os === "mac";
+        document.getElementById("tab-mac").setAttribute("aria-selected", String(isMac));
+        document.getElementById("tab-win").setAttribute("aria-selected", String(!isMac));
+        document.getElementById("panel-mac").hidden = !isMac;
+        document.getElementById("panel-win").hidden = isMac;
+      }
+
+      function copyCmd(id, btn) {
+        const text = document.getElementById(id).textContent;
+        navigator.clipboard.writeText(text).then(() => {
+          const prev = btn.textContent;
+          btn.textContent = "Copied!";
+          setTimeout(() => {
+            btn.textContent = prev;
+          }, 1500);
+        });
+      }
+    </script>
+  </body>
+</html>
