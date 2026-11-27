@@ -1,6 +1,6 @@
 [package]
 name = "riffstation-rs"
-version = "1.1.0"
+version = "1.1.1"
 description = "Modern cross-platform 1:1 Riffstation guitar practice studio — automatic chord detection, Jam Master slow-downer/pitch/isolate DSP, and Riff Builder"
 authors = ["HamidReza Ashkiyan"]
 license = "MIT"
