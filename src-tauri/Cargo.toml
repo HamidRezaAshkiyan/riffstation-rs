@@ -1,6 +1,6 @@
 [package]
 name = "riffstation-rs"
-version = "1.1.1"
+version = "1.2.0"
 description = "Modern cross-platform 1:1 Riffstation guitar practice studio — automatic chord detection, Jam Master slow-downer/pitch/isolate DSP, and Riff Builder"
 authors = ["HamidReza Ashkiyan"]
 license = "MIT"
@@ -24,6 +24,10 @@ symphonia = { version = "0.5", features = ["all"] }
 rustfft = "6.2"
 hound = "3.5"
 crossbeam-channel = "0.5"
+
+# On-device AI chord recognition (pure-Rust ONNX inference + lightweight HTTPS download)
+tract-onnx = "0.21"
+ureq = "2"
 
 # Concurrency, state & serialization
 parking_lot = "0.12"
