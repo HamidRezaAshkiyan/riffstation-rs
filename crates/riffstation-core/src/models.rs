@@ -21,6 +21,43 @@ pub fn format_pitch_class(pc: u8, prefer_flats: bool) -> &'static str {
     }
 }
 
+/// Chord name as it sounds after a pitch shift of `semis` semitones (for example "Am", "C/E", "N.C.").
+/// Shared by the MCP and CLI adapters so both name and transpose chords identically.
+pub fn chord_display_name(root: u8, quality: ChordQuality, bass: Option<u8>, semis: i32) -> String {
+    if quality == ChordQuality::NoChord {
+        return quality.suffix().to_string();
+    }
+    let r = format_pitch_class(transpose_pitch_class(root, semis), false);
+    match bass {
+        Some(b) if b % 12 != root % 12 => {
+            format!("{r}{}/{}", quality.suffix(), format_pitch_class(transpose_pitch_class(b, semis), false))
+        }
+        _ => format!("{r}{}", quality.suffix()),
+    }
+}
+
+/// Parses a note name such as "A", "C#", "Db" or "e" into a pitch class 0 to 11.
+pub fn parse_pitch_class(name: &str) -> Option<u8> {
+    let mut chars = name.trim().chars();
+    let base: i32 = match chars.next()?.to_ascii_uppercase() {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return None,
+    };
+    let shift: i32 = match chars.as_str() {
+        "" => 0,
+        "#" | "\u{266f}" => 1,
+        "b" | "\u{266d}" => -1,
+        _ => return None,
+    };
+    Some((base + shift).rem_euclid(12) as u8)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChordQuality {

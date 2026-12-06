@@ -56,7 +56,8 @@ pub fn get_ai_model_status(data_dir: &Path) -> AiModelStatus {
     let path = btc_model_path(data_dir);
     let installed = fs::metadata(&path)
         .map(|m| m.is_file() && m.len() >= 1_000_000)
-        .unwrap_or(false);
+        .unwrap_or(false)
+        && verify_btc_model(&path).is_ok();
     AiModelStatus {
         installed,
         model_name: BTC_MODEL_NAME.to_string(),
@@ -133,7 +134,53 @@ where
     Ok(get_ai_model_status(data_dir))
 }
 
+/// Last file (path, size, mtime) whose SHA-256 matched the pinned hash.
+static VERIFIED_BTC_MODEL: Mutex<Option<(PathBuf, u64, std::time::SystemTime)>> = Mutex::new(None);
+
+/// Checks the installed model against the pinned SHA-256 before it is loaded.
+/// A match is remembered for the process lifetime, keyed by path, size and mtime,
+/// so the file is hashed once per run unless it changes on disk.
+pub fn verify_btc_model(model_path: &Path) -> Result<()> {
+    let meta = fs::metadata(model_path).context("Failed to read AI model file")?;
+    let key = (model_path.to_path_buf(), meta.len(), meta.modified().ok());
+    let mut guard = VERIFIED_BTC_MODEL
+        .lock()
+        .map_err(|_| anyhow!("AI model verification lock poisoned"))?;
+    if let (Some((p, len, mtime)), Some(m)) = (guard.as_ref(), key.2) {
+        if *p == key.0 && *len == key.1 && *mtime == m {
+            return Ok(());
+        }
+    }
+    let mut file = File::open(model_path).context("Failed to open AI model file")?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).context("Failed to read AI model file")?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = format!("{:x}", hasher.finalize());
+    if digest != BTC_MODEL_SHA256 {
+        *guard = None;
+        eprintln!(
+            "riffstation: AI chord model at {} failed its SHA-256 check and was not loaded; chords fall back to the built-in detector",
+            model_path.display()
+        );
+        return Err(anyhow!(
+            "The AI chord model at {} failed its SHA-256 check (expected {BTC_MODEL_SHA256}, got {digest}); it was not loaded. Delete the file and download it again.",
+            model_path.display()
+        ));
+    }
+    if let Some(m) = key.2 {
+        *guard = Some((key.0, key.1, m));
+    }
+    Ok(())
+}
+
 fn get_or_load_plan(model_path: &Path) -> Result<Arc<BtcRunnablePlan>> {
+    verify_btc_model(model_path)?;
     let cell = LOADED_BTC_PLAN.get_or_init(|| Mutex::new(None));
     let mut guard = cell
         .lock()

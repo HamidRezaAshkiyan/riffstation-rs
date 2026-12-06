@@ -291,29 +291,84 @@ fn decode_with_symphonia(path: &Path, title: &str) -> Result<StereoAudioBuffer> 
     })
 }
 
-fn decode_with_ffmpeg(path: &Path, title: &str) -> Result<StereoAudioBuffer> {
-    let output = Command::new("ffmpeg")
-        .args([
-            "-v",
-            "error",
-            "-i",
-            &path.to_string_lossy(),
-            "-f",
-            "f32le",
-            "-acodec",
-            "pcm_f32le",
-            "-ac",
-            "2",
-            "-ar",
-            &INTERNAL_SAMPLE_RATE.to_string(),
-            "-",
-        ])
-        .output()
-        .context("ffmpeg command not available")?;
+const FFMPEG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
-    if !output.status.success() || output.stdout.len() < 8 {
+/// Arguments for the ffmpeg fallback. Only the `file` and `pipe` protocols are allowed (so a
+/// crafted playlist cannot reach the network), stdin is never read, and the input is given as
+/// a `file:` URL so names containing ':' or starting with '-' are not misparsed.
+fn ffmpeg_args(path: &Path) -> Vec<String> {
+    let abs = std::fs::canonicalize(path)
+        .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default().join(path));
+    [
+        "-nostdin",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .chain([
+        format!("file:{}", abs.to_string_lossy()),
+        "-f".into(),
+        "f32le".into(),
+        "-acodec".into(),
+        "pcm_f32le".into(),
+        "-ac".into(),
+        "2".into(),
+        "-ar".into(),
+        INTERNAL_SAMPLE_RATE.to_string(),
+        "-".into(),
+    ])
+    .collect()
+}
+
+fn run_ffmpeg_with_timeout(path: &Path, timeout: std::time::Duration) -> Result<Vec<u8>> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let mut child = Command::new("ffmpeg")
+        .args(ffmpeg_args(path))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("ffmpeg command not available")?;
+    let mut stdout = child.stdout.take().ok_or_else(|| anyhow!("ffmpeg gave no output"))?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait()? {
+            Some(st) => break st,
+            None if start.elapsed() >= timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                bail!("ffmpeg timed out decoding file");
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    };
+    let out = reader.join().map_err(|_| anyhow!("ffmpeg reader failed"))?;
+    if !status.success() {
         bail!("ffmpeg failed to decode file");
     }
+    Ok(out)
+}
+
+fn decode_with_ffmpeg(path: &Path, title: &str) -> Result<StereoAudioBuffer> {
+    let output_stdout = run_ffmpeg_with_timeout(path, FFMPEG_TIMEOUT)?;
+    if output_stdout.len() < 8 {
+        bail!("ffmpeg failed to decode file");
+    }
+    struct Out {
+        stdout: Vec<u8>,
+    }
+    let output = Out { stdout: output_stdout };
 
     let total_samples = output.stdout.len() / 4;
     let frames = total_samples / 2;
@@ -543,5 +598,20 @@ pub fn synthesize_demo_song() -> StereoAudioBuffer {
         original_channels: 2,
         left: Arc::new(left),
         right: Arc::new(right),
+    }
+}
+
+#[cfg(test)]
+mod ffmpeg_tests {
+    use super::*;
+
+    #[test]
+    fn ffmpeg_args_restrict_protocols_and_stdin() {
+        let a = ffmpeg_args(Path::new("-weird:name.wav"));
+        let i = a.iter().position(|x| x == "-protocol_whitelist").unwrap();
+        assert_eq!(a[i + 1], "file,pipe");
+        assert!(a.contains(&"-nostdin".to_string()));
+        assert!(i < a.iter().position(|x| x == "-i").unwrap());
+        assert!(a.iter().any(|x| x.starts_with("file:/")), "{a:?}");
     }
 }

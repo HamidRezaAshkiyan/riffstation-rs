@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, SampleRate, StreamConfig};
@@ -51,8 +51,19 @@ pub struct RealtimeAudioEngine {
     shutdown: Arc<AtomicBool>,
 }
 
+/// Where rendered audio goes: the default hardware device, or a paced in-process sink (no device needed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputMode {
+    Speakers,
+    Offline,
+}
+
 impl RealtimeAudioEngine {
     pub fn start() -> Self {
+        Self::start_with(OutputMode::Speakers)
+    }
+
+    pub fn start_with(mode: OutputMode) -> Self {
         let (cmd_tx, cmd_rx) = bounded::<EngineCommand>(128);
         let (audio_tx, audio_rx) = bounded::<StereoChunk>(6);
         let (flush_tx, flush_rx) = bounded::<()>(8);
@@ -81,14 +92,31 @@ impl RealtimeAudioEngine {
         let device_rate_clone = Arc::clone(&device_rate);
         let shutdown_audio = Arc::clone(&shutdown);
 
-        let _ = thread::Builder::new()
-            .name("riffstation-cpal-host".into())
-            .spawn(move || {
-                run_cpal_output_thread(audio_rx, flush_rx, device_rate_clone, shutdown_audio);
-            });
+        match mode {
+            OutputMode::Speakers => {
+                let _ = thread::Builder::new()
+                    .name("riffstation-cpal-host".into())
+                    .spawn(move || {
+                        run_cpal_output_thread(
+                            audio_rx,
+                            flush_rx,
+                            device_rate_clone,
+                            shutdown_audio,
+                        );
+                    });
 
-        // Brief yield so cpal reports actual hardware sample rate (e.g. 48000 Hz on macOS/Windows)
-        thread::sleep(Duration::from_millis(25));
+                // Brief yield so cpal reports actual hardware sample rate (e.g. 48000 Hz on macOS/Windows)
+                thread::sleep(Duration::from_millis(25));
+            }
+            OutputMode::Offline => {
+                *device_rate_clone.write() = INTERNAL_SAMPLE_RATE;
+                let _ = thread::Builder::new()
+                    .name("riffstation-offline-sink".into())
+                    .spawn(move || {
+                        run_offline_sink_thread(audio_rx, flush_rx, shutdown_audio);
+                    });
+            }
+        }
 
         let telemetry_dsp = Arc::clone(&telemetry);
         let shutdown_dsp = Arc::clone(&shutdown);
@@ -125,6 +153,41 @@ impl Drop for RealtimeAudioEngine {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::SeqCst);
         let _ = self.cmd_tx.try_send(EngineCommand::Shutdown);
+    }
+}
+
+/// Drains rendered chunks at real-time pace (no audio device). Exits when the engine is dropped.
+fn run_offline_sink_thread(
+    audio_rx: Receiver<StereoChunk>,
+    flush_rx: Receiver<()>,
+    shutdown: Arc<AtomicBool>,
+) {
+    let mut next_due = Instant::now();
+    while !shutdown.load(Ordering::Relaxed) {
+        if flush_rx.try_recv().is_ok() {
+            while flush_rx.try_recv().is_ok() {}
+            while audio_rx.try_recv().is_ok() {}
+            next_due = Instant::now();
+        }
+        match audio_rx.recv_timeout(Duration::from_millis(20)) {
+            Ok(chunk) => {
+                let now = Instant::now();
+                if next_due < now {
+                    next_due = now;
+                }
+                next_due += Duration::from_secs_f64(chunk.left.len() as f64 / INTERNAL_SAMPLE_RATE as f64);
+                // Sleep in short slices so shutdown and flush stay responsive
+                while !shutdown.load(Ordering::Relaxed) {
+                    let now = Instant::now();
+                    if now >= next_due {
+                        break;
+                    }
+                    thread::sleep((next_due - now).min(Duration::from_millis(5)));
+                }
+            }
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected) => return,
+            Err(_) => {}
+        }
     }
 }
 

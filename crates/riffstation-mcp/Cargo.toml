@@ -1,0 +1,22 @@
+[package]
+name = "riffstation-mcp"
+version = "1.2.0"
+description = "MCP server (stdio) exposing Riffstation actions to AI agents"
+license = "MIT"
+edition = "2021"
+
+[lib]
+name = "riffstation_mcp"
+
+[[bin]]
+name = "riffstation-mcp"
+path = "src/main.rs"
+
+[dependencies]
+riffstation-core = { path = "../riffstation-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+hound = "3.5"
