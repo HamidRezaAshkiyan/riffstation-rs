@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::models::{ChordEngineMode, TrackAnalysis};
 
 /// Bump when `TrackAnalysis` or the analysers change in a way that makes old entries wrong.
-pub const CACHE_FORMAT_VERSION: u32 = 1;
+pub const CACHE_FORMAT_VERSION: u32 = 2;
 
 /// Entry files larger than this are rejected without being read in full.
 const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
