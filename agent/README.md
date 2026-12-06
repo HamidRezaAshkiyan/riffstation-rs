@@ -36,7 +36,7 @@ Most MCP clients take a command and environment. Replace the placeholder paths:
 }
 ```
 
-Not verified against a real client: no real MCP client (Claude Code or another) has been connected yet, only the scripted stdio test (`crates/riffstation-mcp/tests/e2e_stdio.rs`) with hand-written requests.
+Tried with one real client so far: a non-interactive Claude Code session (`claude -p` with `--mcp-config`) loaded the demo track, read back tempo, key and chords, set tempo and pitch, exported a WAV inside the workspace, and had an export to a path outside the workspace refused. Other clients have not been tried. The scripted stdio test (`crates/riffstation-mcp/tests/e2e_stdio.rs`) sends hand-written requests and runs with `cargo test`.
 
 ## Environment variables
 
