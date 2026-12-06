@@ -861,8 +861,9 @@ mod tests {
         use std::collections::HashMap;
         use std::time::Instant;
 
-        let mp3 = Path::new("/Users/hamidrezaashkiyan/repos/shahin-najafi-fou-album-radikal.mp3");
-        let buf = decode_audio_file(mp3).expect("decode mp3");
+        let mp3 = std::env::var("RIFFSTATION_BENCH_MP3")
+            .expect("set RIFFSTATION_BENCH_MP3 to the path of the audio file to benchmark");
+        let buf = decode_audio_file(Path::new(&mp3)).expect("decode mp3");
         let mono = mix_to_mono(&buf.left, &buf.right);
         let tuning = estimate_tuning_cents(&mono, buf.sample_rate);
         let beat_res = detect_beats_and_tempo(&mono, buf.sample_rate, 4);
