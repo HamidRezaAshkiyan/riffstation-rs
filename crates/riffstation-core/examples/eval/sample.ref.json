@@ -1,0 +1,19 @@
+{
+  "song": "sample",
+  "total_duration_sec": 189.75,
+  "confidence": "low, screenshot-derived, order reliable, boundaries approximate",
+  "note": "NOT ground truth. Chord order was read off a screenshot of the original Riffstation app's chord strip. The order is the reliable part. Segment boundaries are best-guess values spread proportionally across the song and are approximate. Scores against this file measure closeness to that approximate strip, not musical truth.",
+  "segments": [
+    { "start": 0.0, "end": 14.0, "chord": "D" },
+    { "start": 14.0, "end": 26.5, "chord": "G" },
+    { "start": 26.5, "end": 42.0, "chord": "D" },
+    { "start": 42.0, "end": 50.0, "chord": "Bb" },
+    { "start": 50.0, "end": 72.0, "chord": "D" },
+    { "start": 72.0, "end": 80.0, "chord": "Bb" },
+    { "start": 80.0, "end": 121.0, "chord": "D" },
+    { "start": 121.0, "end": 129.0, "chord": "Am" },
+    { "start": 129.0, "end": 137.0, "chord": "C" },
+    { "start": 137.0, "end": 149.5, "chord": "G" },
+    { "start": 149.5, "end": 189.75, "chord": "D" }
+  ]
+}
