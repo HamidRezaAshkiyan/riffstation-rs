@@ -611,7 +611,12 @@ mod ffmpeg_tests {
         let i = a.iter().position(|x| x == "-protocol_whitelist").unwrap();
         assert_eq!(a[i + 1], "file,pipe");
         assert!(a.contains(&"-nostdin".to_string()));
-        assert!(i < a.iter().position(|x| x == "-i").unwrap());
-        assert!(a.iter().any(|x| x.starts_with("file:/")), "{a:?}");
+        let input_flag = a.iter().position(|x| x == "-i").unwrap();
+        assert!(i < input_flag);
+        let input = &a[input_flag + 1];
+        let rest = input
+            .strip_prefix("file:")
+            .unwrap_or_else(|| panic!("expected file: prefix in {a:?}"));
+        assert!(Path::new(rest).is_absolute(), "{a:?}");
     }
 }
