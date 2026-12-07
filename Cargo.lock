@@ -3759,7 +3759,7 @@ dependencies = [
 
 [[package]]
 name = "riffstation-cli"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "clap",
  "hound",
@@ -3771,7 +3771,7 @@ dependencies = [
 
 [[package]]
 name = "riffstation-core"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3793,7 +3793,7 @@ dependencies = [
 
 [[package]]
 name = "riffstation-mcp"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "hound",
  "riffstation-core",
@@ -3804,7 +3804,7 @@ dependencies = [
 
 [[package]]
 name = "riffstation-rs"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "chrono",
