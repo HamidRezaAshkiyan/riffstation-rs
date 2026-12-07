@@ -35,8 +35,12 @@ pub fn assemble_riff_arrangement(
     let mut out_chords = Vec::<ChordEvent>::new();
 
     for slice in slices {
-        let start_sec = slice.start_sec.clamp(0.0, source.duration_sec());
-        let end_sec = slice.end_sec.clamp(start_sec + 0.05, source.duration_sec());
+        let duration = source.duration_sec();
+        if !(slice.start_sec < duration) || !slice.end_sec.is_finite() {
+            continue;
+        }
+        let start_sec = slice.start_sec.max(0.0);
+        let end_sec = slice.end_sec.max(start_sec + 0.05).min(duration);
         let start_f = ((start_sec * sr as f64).round() as usize).min(total_src.saturating_sub(1));
         let end_f = ((end_sec * sr as f64).round() as usize).min(total_src);
         if end_f <= start_f + 64 {

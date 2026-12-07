@@ -71,6 +71,7 @@ struct ChordTemplate {
     weights: [f32; 12],
     in_mask: [bool; 12],
     essential_pcs: Vec<usize>,
+    third_pc: Option<usize>,
     inversion_pcs: Vec<usize>,
     chord_tone_pcs: Vec<usize>,
 }
@@ -150,7 +151,8 @@ pub fn detect_chords_and_key_stereo(
             }
         }
 
-        let (path, total_score) = run_viterbi(&keyed_emissions, &windows, &win_obs);
+        let (path, total_score) =
+            decode_chord_path(&keyed_emissions, &windows, &win_obs, DEFAULT_DECODE_MODE);
         // Combine Viterbi harmonic fit with a gentle global key-profile prior
         let joint_score = total_score + 0.15 * cand_key.confidence * (windows.len() as f32).sqrt();
         if joint_score > best_total_score {
@@ -161,7 +163,13 @@ pub fn detect_chords_and_key_stereo(
         }
     }
 
-    let events = build_chord_events(&best_path, &windows, &win_obs, &best_emissions, &templates);
+    let events = absorb_short_chord_events(build_chord_events(
+        &best_path,
+        &windows,
+        &win_obs,
+        &best_emissions,
+        &templates,
+    ));
     (events, best_key)
 }
 
@@ -948,12 +956,16 @@ fn build_chord_templates() -> Vec<ChordTemplate> {
             let mut chord_tone_pcs = Vec::new();
             let mut essential_pcs = Vec::new();
             let mut inversion_pcs = Vec::new();
+            let mut third_pc = None;
 
             for &(interval, weight) in qual.intervals() {
                 let pc = ((root + interval) % 12) as usize;
                 weights[pc] = weight;
                 in_mask[pc] = true;
                 chord_tone_pcs.push(pc);
+                if interval == 3 || interval == 4 {
+                    third_pc = Some(pc);
+                }
 
                 // Defining tones that must be present for this quality (3rd, 7th, sus2/4, dim5/aug5)
                 if interval != 0 && interval != 7 {
@@ -973,6 +985,7 @@ fn build_chord_templates() -> Vec<ChordTemplate> {
                 weights,
                 in_mask,
                 essential_pcs,
+                third_pc,
                 inversion_pcs,
                 chord_tone_pcs,
             });
@@ -980,6 +993,10 @@ fn build_chord_templates() -> Vec<ChordTemplate> {
     }
     templates
 }
+
+/// Scales the missing-third penalty. A quiet third is common in real recordings, so it should not
+/// push a major or minor triad towards a sus chord. Fifth and seventh penalties are unchanged.
+const MISSING_THIRD_PENALTY_FACTOR: f32 = 0.5;
 
 fn compute_base_emissions(
     win_obs: &[WindowObservation],
@@ -1011,8 +1028,13 @@ fn compute_base_emissions(
             // 3. Missing essential tone penalty (prevents C -> Cmaj7 when B is absent, or D5 -> D when F# is absent)
             let mut missing_penalty = 0.0_f32;
             for &epc in &tpl.essential_pcs {
+                let factor = if tpl.third_pc == Some(epc) {
+                    MISSING_THIRD_PENALTY_FACTOR
+                } else {
+                    1.0
+                };
                 let deficit = (0.22 - obs.full[epc]).max(0.0);
-                missing_penalty += 0.65 * deficit;
+                missing_penalty += 0.65 * factor * deficit;
             }
 
             // 4. Inversion-aware bass confirmation
@@ -1231,6 +1253,93 @@ fn run_viterbi(
     (path, last_val)
 }
 
+/// Which Viterbi state space the chord decoder searches.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DecodeMode {
+    /// One Viterbi pass over every candidate quality.
+    #[allow(dead_code)] // Not the default. Selected by tests to check the previous behaviour.
+    FullVocabulary,
+    /// Viterbi over major, minor and NoChord only, then a per-segment upgrade to a richer label.
+    TwoStage,
+}
+
+const DEFAULT_DECODE_MODE: DecodeMode = DecodeMode::TwoStage;
+
+/// A richer label (sus, 7th, power5) must beat its segment's triad by this mean emission margin.
+const RICH_LABEL_MARGIN: f32 = 0.05;
+
+fn decode_chord_path(
+    emissions: &[[f32; NUM_STATES]],
+    windows: &[AnalysisWindow],
+    win_obs: &[WindowObservation],
+    mode: DecodeMode,
+) -> (Vec<usize>, f32) {
+    match mode {
+        DecodeMode::FullVocabulary => run_viterbi(emissions, windows, win_obs),
+        DecodeMode::TwoStage => decode_two_stage(emissions, windows, win_obs),
+    }
+}
+
+/// Stage 1 decodes the harmonic skeleton over major, minor and NoChord. Stage 2 then relabels
+/// each triad window with the best richer label of the same root, but only when that label beats
+/// the triad by `RICH_LABEL_MARGIN`. The decision is per window, not per triad run, because one
+/// triad run can span a power chord and a sus chord on the same root.
+fn decode_two_stage(
+    emissions: &[[f32; NUM_STATES]],
+    windows: &[AnalysisWindow],
+    win_obs: &[WindowObservation],
+) -> (Vec<usize>, f32) {
+    let mut triad_emissions = emissions.to_vec();
+    for row in &mut triad_emissions {
+        for s in 0..NUM_TONAL_STATES {
+            if !matches!(CANDIDATE_QUALITIES[s % 10], ChordQuality::Maj | ChordQuality::Min) {
+                row[s] = f32::NEG_INFINITY;
+            }
+        }
+    }
+    let (triad_path, score) = run_viterbi(&triad_emissions, windows, win_obs);
+
+    let mut path = triad_path.clone();
+    for (t, &st) in triad_path.iter().enumerate() {
+        if st == NO_CHORD_STATE {
+            continue;
+        }
+        let root = st / 10;
+        let richer: &[ChordQuality] = match CANDIDATE_QUALITIES[st % 10] {
+            ChordQuality::Maj => &[
+                ChordQuality::Dom7,
+                ChordQuality::Maj7,
+                ChordQuality::Power5,
+                ChordQuality::Sus2,
+                ChordQuality::Sus4,
+                ChordQuality::Aug,
+            ],
+            ChordQuality::Min => &[
+                ChordQuality::Min7,
+                ChordQuality::Power5,
+                ChordQuality::Sus2,
+                ChordQuality::Sus4,
+                ChordQuality::Dim,
+            ],
+            _ => &[],
+        };
+        let mut best = (st, emissions[t][st] + RICH_LABEL_MARGIN);
+        for &rich in richer {
+            let rich_index = CANDIDATE_QUALITIES
+                .iter()
+                .position(|&q| q == rich)
+                .unwrap_or(0);
+            let rich_state = root * 10 + rich_index;
+            if emissions[t][rich_state] > best.1 {
+                best = (rich_state, emissions[t][rich_state]);
+            }
+        }
+        path[t] = best.0;
+    }
+
+    (path, score)
+}
+
 fn detect_window_bass(
     st: usize,
     obs: &WindowObservation,
@@ -1336,6 +1445,69 @@ fn build_chord_events(
         i = j;
     }
 
+    events
+}
+
+/// Chord events shorter than this are absorbed into an adjacent chord event (about 2 beats at 120 BPM).
+const MIN_CHORD_EVENT_SEC: f64 = 1.0;
+
+/// Absorbs chord events shorter than `MIN_CHORD_EVENT_SEC` into an adjacent chord event.
+///
+/// A neighbour with the same root is preferred, otherwise the longer neighbour. The receiving
+/// neighbour keeps its own root, quality and bass. NoChord events are never absorbed and never
+/// receive a merge, so no merge spans a NoChord region.
+fn absorb_short_chord_events(mut events: Vec<ChordEvent>) -> Vec<ChordEvent> {
+    fn is_chord(e: &ChordEvent) -> bool {
+        e.quality != ChordQuality::NoChord
+    }
+    fn duration(e: &ChordEvent) -> f64 {
+        e.end_sec - e.start_sec
+    }
+    // Returns the index of the neighbour that should absorb events[idx], if any.
+    fn merge_target(events: &[ChordEvent], idx: usize) -> Option<usize> {
+        let event = &events[idx];
+        if !is_chord(event) || duration(event) >= MIN_CHORD_EVENT_SEC {
+            return None;
+        }
+        let prev = (idx > 0 && is_chord(&events[idx - 1])).then(|| idx - 1);
+        let next = (idx + 1 < events.len() && is_chord(&events[idx + 1])).then(|| idx + 1);
+        match (prev, next) {
+            (Some(p), Some(n)) => Some(if events[p].root == event.root {
+                p
+            } else if events[n].root == event.root {
+                n
+            } else if duration(&events[n]) > duration(&events[p]) {
+                n
+            } else {
+                p
+            }),
+            (Some(p), None) => Some(p),
+            (None, Some(n)) => Some(n),
+            (None, None) => None,
+        }
+    }
+
+    while let Some((idx, target)) =
+        (0..events.len()).find_map(|i| merge_target(&events, i).map(|t| (i, t)))
+    {
+        let (start_sec, end_sec, start_beat, end_beat) = {
+            let e = &events[idx];
+            (e.start_sec, e.end_sec, e.start_beat, e.end_beat)
+        };
+        let neighbour = &mut events[target];
+        if target < idx {
+            neighbour.end_sec = end_sec;
+            neighbour.end_beat = end_beat;
+        } else {
+            neighbour.start_sec = start_sec;
+            neighbour.start_beat = start_beat;
+        }
+        events.remove(idx);
+    }
+
+    for (i, e) in events.iter_mut().enumerate() {
+        e.id = i;
+    }
     events
 }
 
@@ -1746,5 +1918,149 @@ mod tests {
         assert_eq!((chord_at(&chords, beat * 2.75).root, chord_at(&chords, beat * 2.75).quality), (7, ChordQuality::Maj));
         assert_eq!((chord_at(&chords, beat * 5.0).root, chord_at(&chords, beat * 5.0).quality), (9, ChordQuality::Min));
         assert_eq!((chord_at(&chords, beat * 7.0).root, chord_at(&chords, beat * 7.0).quality), (5, ChordQuality::Maj));
+    }
+
+    fn event(start: f64, end: f64, root: u8, quality: ChordQuality) -> ChordEvent {
+        ChordEvent {
+            id: 0,
+            start_sec: start,
+            end_sec: end,
+            start_beat: (start * 2.0) as usize,
+            end_beat: (end * 2.0) as usize,
+            root,
+            quality,
+            bass: None,
+            confidence: 0.5,
+            user_edited: false,
+        }
+    }
+
+    #[test]
+    fn test_short_chord_flicker_absorbed_into_longer_neighbour() {
+        // A 0.5 s F flicker between D major and D minor: the longer neighbour (D major) absorbs it.
+        let events = vec![
+            event(0.0, 3.0, 2, ChordQuality::Maj),
+            event(3.0, 3.5, 5, ChordQuality::Maj),
+            event(3.5, 5.0, 2, ChordQuality::Min),
+        ];
+        let out = absorb_short_chord_events(events);
+        assert_eq!(out.len(), 2);
+        assert_eq!((out[0].root, out[0].quality), (2, ChordQuality::Maj));
+        assert_eq!((out[0].start_sec, out[0].end_sec), (0.0, 3.5));
+        assert_eq!((out[1].start_sec, out[1].end_sec), (3.5, 5.0));
+        assert_eq!(out.iter().map(|e| e.id).collect::<Vec<_>>(), vec![0, 1]);
+    }
+
+    #[test]
+    fn test_short_chord_prefers_same_root_neighbour_over_longer_one() {
+        // The short E flicker is 0.5 s. The previous chord is longer (3 s) but has root C,
+        // so the same-root neighbour (E minor, 2 s) absorbs it instead.
+        let events = vec![
+            event(0.0, 3.0, 0, ChordQuality::Maj),
+            event(3.0, 3.5, 4, ChordQuality::Maj),
+            event(3.5, 5.5, 4, ChordQuality::Min),
+        ];
+        let out = absorb_short_chord_events(events);
+        assert_eq!(out.len(), 2);
+        assert_eq!((out[0].root, out[0].quality), (0, ChordQuality::Maj));
+        assert_eq!((out[0].start_sec, out[0].end_sec), (0.0, 3.0));
+        assert_eq!((out[1].root, out[1].quality), (4, ChordQuality::Min));
+        assert_eq!((out[1].start_sec, out[1].end_sec), (3.0, 5.5));
+    }
+
+    #[test]
+    fn test_short_chord_never_merged_across_no_chord() {
+        // The short G chord sits between two NoChord events and has no chord neighbour, so it stays.
+        // NoChord events are neither absorbed nor extended.
+        let events = vec![
+            event(0.0, 3.0, 2, ChordQuality::Maj),
+            event(3.0, 5.0, 0, ChordQuality::NoChord),
+            event(5.0, 5.5, 7, ChordQuality::Maj),
+            event(5.5, 8.0, 0, ChordQuality::NoChord),
+        ];
+        let out = absorb_short_chord_events(events);
+        assert_eq!(out.len(), 4);
+        assert_eq!((out[2].root, out[2].start_sec, out[2].end_sec), (7, 5.0, 5.5));
+        assert_eq!(out[1].quality, ChordQuality::NoChord);
+        assert_eq!(out[3].quality, ChordQuality::NoChord);
+        assert_eq!(out[1].start_sec, 3.0);
+        assert_eq!(out[3].end_sec, 8.0);
+    }
+
+    /// Four flat windows of D major evidence, with an optional Dsus4 emission bump.
+    fn d_chord_decode_inputs(sus4_bump: f32) -> (Vec<[f32; NUM_STATES]>, Vec<AnalysisWindow>, Vec<WindowObservation>) {
+        let d_maj = 2 * 10; // root D, Maj
+        let d_sus4 = 2 * 10 + 7; // root D, Sus4 (index 7 in CANDIDATE_QUALITIES)
+        let mut emissions = vec![[-5.0_f32; NUM_STATES]; 4];
+        for row in &mut emissions {
+            row[d_maj] = 1.0;
+            row[d_sus4] = 1.0 + sus4_bump;
+        }
+        let windows = (0..4)
+            .map(|i| AnalysisWindow {
+                start_sec: i as f64,
+                end_sec: i as f64 + 1.0,
+                beat_index: i,
+                is_downbeat: false,
+                is_mid_bar: false,
+                is_half_beat: false,
+            })
+            .collect();
+        let obs = vec![
+            WindowObservation {
+                full: [0.0; 12],
+                bass: [0.0; 12],
+                rel_energy: 1.0,
+                bass_presence: 0.5,
+                hcdf: 0.0,
+            };
+            4
+        ];
+        (emissions, windows, obs)
+    }
+
+    #[test]
+    fn test_sus4_only_wins_with_clear_margin_in_two_stage_decode() {
+        let d_maj = 2 * 10;
+        let d_sus4 = 2 * 10 + 7;
+
+        // Below RICH_LABEL_MARGIN: the triad stays.
+        let (em, win, obs) = d_chord_decode_inputs(RICH_LABEL_MARGIN * 0.5);
+        let (path, _) = decode_chord_path(&em, &win, &obs, DecodeMode::TwoStage);
+        assert_eq!(path, vec![d_maj; 4]);
+        // The full-vocabulary path has no margin, so the same evidence flips to sus4.
+        let (path_full, _) = decode_chord_path(&em, &win, &obs, DecodeMode::FullVocabulary);
+        assert_eq!(path_full, vec![d_sus4; 4]);
+
+        // Clearly above the margin: the segment is relabelled to Dsus4 as one run.
+        let (em, win, obs) = d_chord_decode_inputs(RICH_LABEL_MARGIN * 2.0);
+        let (path, _) = decode_chord_path(&em, &win, &obs, DecodeMode::TwoStage);
+        assert_eq!(path, vec![d_sus4; 4]);
+    }
+
+    #[test]
+    fn test_quiet_third_keeps_major_triad_over_power5() {
+        // D with a quiet F# (third, about 0.18 against a loud root) and no fourth. Under the full
+        // missing-third penalty, Power5 beat D major here. The scaled penalty keeps D major ahead.
+        let mut full = [0.0_f32; 12];
+        full[2] = 1.0; // D
+        full[9] = 0.7; // A
+        full[6] = 0.18; // F# (quiet third)
+        let mut bass = [0.0_f32; 12];
+        bass[2] = 0.8;
+        let obs = WindowObservation {
+            full,
+            bass,
+            rel_energy: 1.0,
+            bass_presence: 0.8,
+            hcdf: 0.0,
+        };
+        let em = compute_base_emissions(&[obs], &build_chord_templates())[0];
+        let d_maj = em[2 * 10];
+        let d_power5 = em[2 * 10 + 5];
+        assert!(
+            d_maj > d_power5,
+            "quiet third should keep D major ahead of D power5: maj {d_maj:.4} vs p5 {d_power5:.4}"
+        );
     }
 }

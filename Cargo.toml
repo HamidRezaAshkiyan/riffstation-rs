@@ -1,0 +1,3 @@
+[workspace]
+members = ["src-tauri", "crates/riffstation-core", "crates/riffstation-mcp", "crates/riffstation-cli"]
+resolver = "2"

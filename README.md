@@ -71,7 +71,7 @@ npm install
 npm run build
 
 # Run Rust MIR & DSP unit tests
-cd src-tauri && cargo test
+cargo test --workspace
 
 # Launch desktop studio in dev mode
 ./scripts/dev.sh          # macOS / Linux
@@ -81,6 +81,14 @@ pwsh ./scripts/dev.ps1    # Windows (PowerShell 7+)
 ./scripts/build-release.sh
 pwsh ./scripts/build-release.ps1
 ```
+
+Build output: `npm run tauri build -- --bundles app` produces `target/release/bundle/macos/Riffstation-rs.app` (workspace `target/` at the repo root).
+
+## Agents and command line
+
+An MCP server (`riffstation-mcp`), a command line tool (`riffstation`) and ready-made agent skills are documented in [agent/README.md](agent/README.md).
+
+---
 
 ## License
 

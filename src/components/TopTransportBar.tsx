@@ -102,7 +102,10 @@ export function TopTransportBar() {
         sum += taps[i] - taps[i - 1];
       }
       const avgMs = sum / (taps.length - 1);
-      const tappedBpm = Math.round((60000 / avgMs) * 10) / 10;
+      const tappedBpm = Math.min(
+        280,
+        Math.max(35, Math.round((60000 / avgMs) * 10) / 10)
+      );
       await updateBeatGrid(
         tappedBpm,
         analysis.time_sig_beats,

@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+riffstation-core = { path = "../crates/riffstation-core" }
 
 # Audio decoding, real-time output, FFT & WAV rendering
 cpal = "0.15"
