@@ -12,14 +12,8 @@ try {
     Write-Host 'Running frontend typecheck & build...' -ForegroundColor Cyan
     npm run build
 
-    Write-Host 'Running Rust DSP & analysis test suite...' -ForegroundColor Cyan
-    Push-Location 'src-tauri'
-    try {
-        cargo test
-    }
-    finally {
-        Pop-Location
-    }
+    Write-Host 'Running Rust workspace test suite...' -ForegroundColor Cyan
+    cargo test --workspace
 
     Write-Host 'Building native Riffstation-rs Windows installers...' -ForegroundColor Green
     npm run tauri:build -- @args

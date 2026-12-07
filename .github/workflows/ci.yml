@@ -33,9 +33,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: "./src-tauri -> target"
+          workspaces: ". -> target"
       - run: npm ci
       - run: npm run build
-      - name: Run Rust DSP & MIR unit tests
-        working-directory: src-tauri
-        run: cargo test
+      - name: Run Rust workspace unit & integration tests
+        run: cargo test --workspace

@@ -12,8 +12,8 @@ fi
 echo "Running frontend typecheck & build..."
 npm run build
 
-echo "Running Rust DSP & analysis test suite..."
-(cd src-tauri && cargo test)
+echo "Running Rust workspace test suite..."
+cargo test --workspace
 
 echo "Building native Riffstation-rs desktop bundles..."
 npm run tauri:build "$@"

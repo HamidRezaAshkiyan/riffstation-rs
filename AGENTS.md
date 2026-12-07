@@ -56,8 +56,8 @@ riffstation-rs/
 # Type-check & build frontend bundle
 npm run build
 
-# Run Rust MIR & DSP unit/integration tests
-cd src-tauri && cargo test
+# Run Rust workspace unit/integration tests
+cargo test --workspace
 
 # Launch in development mode
 npm run tauri:dev

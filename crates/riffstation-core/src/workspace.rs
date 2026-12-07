@@ -43,7 +43,7 @@ impl Workspace {
     }
 
     /// Reads `RIFFSTATION_WORKSPACE` (default `~/riffstation-workspace`) and
-    /// `RIFFSTATION_ALLOW_DIRS` (colon separated, empty segments ignored).
+    /// `RIFFSTATION_ALLOW_DIRS` (platform path-list separated, empty segments ignored).
     pub fn from_env() -> io::Result<Self> {
         Self::from_env_with_root(None)
     }
@@ -54,21 +54,34 @@ impl Workspace {
         let root = match root.or_else(|| std::env::var_os("RIFFSTATION_WORKSPACE").filter(|v| !v.is_empty()).map(PathBuf::from)) {
             Some(v) => v,
             None => {
-                let home = std::env::var_os("HOME").filter(|v| !v.is_empty()).ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::NotFound,
-                        "HOME is not set; set RIFFSTATION_WORKSPACE",
-                    )
-                })?;
+                let home = std::env::var_os("HOME")
+                    .filter(|v| !v.is_empty())
+                    .or_else(|| {
+                        #[cfg(windows)]
+                        {
+                            std::env::var_os("USERPROFILE").filter(|v| !v.is_empty())
+                        }
+                        #[cfg(not(windows))]
+                        {
+                            None
+                        }
+                    })
+                    .ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            "HOME is not set; set RIFFSTATION_WORKSPACE",
+                        )
+                    })?;
                 PathBuf::from(home).join("riffstation-workspace")
             }
         };
-        let allow = std::env::var("RIFFSTATION_ALLOW_DIRS")
-            .unwrap_or_default()
-            .split(':')
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .collect();
+        let allow = std::env::var_os("RIFFSTATION_ALLOW_DIRS")
+            .map(|v| {
+                std::env::split_paths(&v)
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
         Self::new(root, allow)
     }
 
